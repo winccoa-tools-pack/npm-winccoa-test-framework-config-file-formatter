@@ -8,6 +8,7 @@ const { decodeText, encodeText } = require('../lib/encoding');
 const { condenseErrors } = require('../lib/condense');
 const { formatCtrlJsonText } = require('../lib/formatter');
 const { indexJsonLines, lineForError, lineForParseError } = require('../lib/locate');
+const { describeError } = require('../lib/messages');
 const { sanitizeToJson } = require('../lib/parse');
 const { REPORT_FORMATS, createCollector, writeReport } = require('../lib/reports');
 const { readJsonFile, loadSchema, loadBundledSchema } = require('../lib/schema');
@@ -249,7 +250,7 @@ function main() {
         let issues = 0;
         let skipped = 0;
 
-        const ajv = new Ajv({ allErrors: true, strict: false });
+        const ajv = new Ajv({ allErrors: true, strict: false, verbose: true });
 
         /** @type {Map<string, {validateFn: any, schemaPath: string}>} */
         const validators = new Map();
@@ -331,20 +332,17 @@ function main() {
             if (!ok) {
                 issues++;
                 const errors = condenseErrors(validateFn.errors || []);
-                const errs = errors
-                    .map((e) => `${e.instancePath || '/'} ${e.message || 'invalid'}`)
-                    .join('; ');
+                const errs = errors.map((e) => describeError(e)).join('; ');
                 process.stdout.write(`WARNING: ${file}: schema validation failed: ${errs}\n`);
                 process.stdout.write(`Schema: ${schemaPath}\n`);
 
                 const lineIndex = indexJsonLines(sanitized);
                 for (const e of errors) {
-                    const where = e.instancePath || '/';
                     collector.add({
                         file,
                         line: lineForError(lineIndex, e),
                         ruleId: 'winccoa.tfconfig.Schema',
-                        message: `${where} ${e.message || 'invalid'}`,
+                        message: describeError(e),
                         signature: `${e.instancePath}|${e.keyword}|${e.message}|${JSON.stringify(e.params)}`,
                     });
                 }

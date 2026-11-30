@@ -83,6 +83,22 @@ WARNING: <path>: parse failed: ...
 
 `--validate` understands ctrl-code expressions `%...%` both outside and inside JSON strings (e.g. `"%getenv("SMTP_USER")%"`), even when the inner quotes are not JSON-escaped.
 
+### Allow a finding (`@ignoreCtrlTfLinter`)
+
+A schema finding can be allowed with a comment in front of the offending line. The comment applies to the next line that is neither empty nor a comment:
+
+```text
+"jenkins": {
+  # @ignoreCtrlTfLinter legacy suite on a 4 h timeout until the split into two suites (TFS 12345)
+  "timeout": 240
+}
+```
+
+- The reason after the keyword is mandatory. Without it the exception does not apply and the directive itself is reported (rule `winccoa.tfconfig.Ignore`).
+- All schema findings of that one line are allowed; findings in other lines are not.
+- A directive that allows nothing (the finding is gone, or it is not followed by a line) is reported as well, so exceptions cannot stay behind.
+- Only schema findings can be allowed. Parse errors and formatting differences cannot.
+
 ## Reports (SARIF and GitLab Code Quality)
 
 Write findings for GitHub code scanning, Jenkins Warnings NG, GitLab or SonarQube:
@@ -97,6 +113,7 @@ npx winccoa-tf-config-format --check --report-format gitlab --report-file gl-cod
 | `winccoa.tfconfig.Parse`      | config cannot be parsed                                     | error / major                 |
 | `winccoa.tfconfig.Schema`     | one finding per JSON Schema error (`--validate`)            | error / major                 |
 | `winccoa.tfconfig.Formatting` | file differs from formatter output (`--check`, `--dry-run`) | warning / minor               |
+| `winccoa.tfconfig.Ignore`     | `@ignoreCtrlTfLinter` without reason, target or effect      | warning / minor               |
 
 - Paths are relative to `--report-root`, use `/` and are URI-encoded in SARIF. Files outside the root are rejected.
 - Lines point to the offending value (schema) or the first changed line (formatting).

@@ -6,6 +6,7 @@ const path = require('node:path');
 
 const { decodeText, encodeText } = require('../lib/encoding');
 const { condenseErrors } = require('../lib/condense');
+const { applyDirectives, parseDirectives } = require('../lib/directives');
 const { formatCtrlJsonText } = require('../lib/formatter');
 const { indexJsonLines, lineForError, lineForParseError } = require('../lib/locate');
 const { describeError } = require('../lib/messages');
@@ -329,21 +330,40 @@ function main() {
 
             const { validateFn, schemaPath } = getValidatorForKind(kind);
             const ok = validateFn(data);
-            if (!ok) {
+            const errors = ok ? [] : condenseErrors(validateFn.errors || []);
+            const lineIndex = indexJsonLines(sanitized);
+            const { kept, problems } = applyDirectives(
+                errors.map((error) => ({ error, line: lineForError(lineIndex, error) })),
+                parseDirectives(text),
+            );
+
+            if (kept.length > 0) {
                 issues++;
-                const errors = condenseErrors(validateFn.errors || []);
-                const errs = errors.map((e) => describeError(e)).join('; ');
+                const errs = kept.map(({ error }) => describeError(error)).join('; ');
                 process.stdout.write(`WARNING: ${file}: schema validation failed: ${errs}\n`);
                 process.stdout.write(`Schema: ${schemaPath}\n`);
 
-                const lineIndex = indexJsonLines(sanitized);
-                for (const e of errors) {
+                for (const { error, line } of kept) {
                     collector.add({
                         file,
-                        line: lineForError(lineIndex, e),
+                        line,
                         ruleId: 'winccoa.tfconfig.Schema',
-                        message: describeError(e),
-                        signature: `${e.instancePath}|${e.keyword}|${e.message}|${JSON.stringify(e.params)}`,
+                        message: describeError(error),
+                        signature: `${error.instancePath}|${error.keyword}|${error.message}|${JSON.stringify(error.params)}`,
+                    });
+                }
+            }
+
+            if (problems.length > 0) {
+                issues++;
+                for (const problem of problems) {
+                    process.stdout.write(`WARNING: ${file}:${problem.line}: ${problem.message}\n`);
+                    collector.add({
+                        file,
+                        line: problem.line,
+                        ruleId: 'winccoa.tfconfig.Ignore',
+                        message: problem.message,
+                        signature: problem.signature,
                     });
                 }
             }

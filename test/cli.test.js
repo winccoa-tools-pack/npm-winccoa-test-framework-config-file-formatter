@@ -167,3 +167,44 @@ test('an unreadable --schema file is reported with its path', () => {
     assert.equal(result.status, 2);
     assert.match(result.stderr, /Cannot parse JSON file .*broken\.schema\.json/);
 });
+
+test('# @ignoreCtrlTfLinter <reason> allows the violation of the next line', () => {
+    const config =
+        '{\n  "NAME": "x",\n  # @ignoreCtrlTfLinter legacy suite, migration is planned\n  "TEST_PROJECTS": "p"\n}\n';
+    const root = workspace({ 'testSuite.config': config });
+    const result = run(root, ['--validate', 'testSuite.config']);
+    assert.equal(result.status, 0, result.stdout);
+});
+
+test('a directive without reason is a finding and does not allow the violation', () => {
+    const config = '{\n  "NAME": "x",\n  # @ignoreCtrlTfLinter\n  "TEST_PROJECTS": "p"\n}\n';
+    const root = workspace({ 'testSuite.config': config });
+    const result = run(root, [
+        '--validate',
+        '--report-format',
+        'sarif',
+        '--report-file',
+        'r.sarif',
+        'testSuite.config',
+    ]);
+    assert.equal(result.status, 1);
+
+    const sarif = JSON.parse(fs.readFileSync(path.join(root, 'r.sarif'), 'utf8'));
+    const rules = sarif.runs[0].results.map((r) => [
+        r.ruleId,
+        r.locations[0].physicalLocation.region.startLine,
+    ]);
+    assert.deepEqual(rules, [
+        ['winccoa.tfconfig.Schema', 4],
+        ['winccoa.tfconfig.Ignore', 3],
+    ]);
+});
+
+test('an unused directive is a finding', () => {
+    const config =
+        '{\n  "NAME": "x",\n  # @ignoreCtrlTfLinter not needed any more\n  "TEST_PROJECTS": [\n    "p"\n  ]\n}\n';
+    const root = workspace({ 'testSuite.config': config });
+    const result = run(root, ['--validate', 'testSuite.config']);
+    assert.equal(result.status, 1);
+    assert.match(result.stdout, /testSuite\.config:3: @ignoreCtrlTfLinter does not suppress/);
+});

@@ -1,135 +1,154 @@
 name: CI/CD Pipeline
 
 on:
-    push:
-        branches: [main, develop, release/**]
-    pull_request:
-        branches: [main, develop]
-        types: [opened, synchronize, reopened, ready_for_review]
-    workflow_dispatch:
-        inputs:
-            confirmed_local_tests:
-                description: 'I confirm that I have run all integration tests locally and they passed'
-                required: true
-                type: boolean
-                default: false
+  push:
+    branches: [main, develop, release/**]
+  pull_request:
+    branches: [main, develop]
+    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
+    inputs:
+      confirmed_local_tests:
+        description: 'I confirm that I have run all integration tests locally and they passed'
+        required: true
+        type: boolean
+        default: false
 
 permissions:
-    contents: read
-    pull-requests: write
-
+  contents: read
+  pull-requests: write
+ 
 jobs:
-    changelog:
-        name: Changelog contains version heading
-        runs-on: ubuntu-latest
-        steps:
-            - name: Checkout repository
-              uses: actions/checkout@v7
+  changelog:
+    name: Changelog contains version heading
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
 
-            - name: Use Node.js 20.x
-              uses: actions/setup-node@v7
-              with:
-                  node-version: 20.x
+      - name: Use Node.js 20.x
+        uses: actions/setup-node@v7
+        with:
+          node-version: 20.x
 
-            - name: Skip (not a release/hotfix PR to main)
-              if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'main' && (startsWith(github.event.pull_request.head.ref, 'release/') || startsWith(github.event.pull_request.head.ref, 'hotfix/'))) }}
-              run: echo "Changelog check skipped (only enforced for release/* and hotfix/* PRs targeting main)."
+      - name: Skip (not a release/hotfix PR to main)
+        if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'main' && (startsWith(github.event.pull_request.head.ref, 'release/') || startsWith(github.event.pull_request.head.ref, 'hotfix/'))) }}
+        run: echo "Changelog check skipped (only enforced for release/* and hotfix/* PRs targeting main)."
 
-            - name: Verify CHANGELOG.md is updated for package.json version
-              if: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'main' && (startsWith(github.event.pull_request.head.ref, 'release/') || startsWith(github.event.pull_request.head.ref, 'hotfix/')) }}
-              uses: winccoa-tools-pack/.github/.github/actions/check-changelog-version@main
+      - name: Verify CHANGELOG.md is updated for package.json version
+        if: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.ref == 'main' && (startsWith(github.event.pull_request.head.ref, 'release/') || startsWith(github.event.pull_request.head.ref, 'hotfix/')) }}
+        uses: winccoa-tools-pack/.github/.github/actions/check-changelog-version@main
 
-    lint:
-        needs: [changelog]
-        runs-on: ubuntu-latest
-        steps:
-            - name: Checkout repository
-              uses: actions/checkout@v7
-            - name: Use Node.js 20.x
-              uses: actions/setup-node@v7
-              with:
-                  node-version: 20.x
-                  cache: 'npm'
-            - name: Install dependencies
-              run: npm ci
-            - name: Run linting
-              run: npm run lint && npm run lint:md
+  lint:
+    needs: [changelog]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+      - name: Use Node.js 20.x
+        uses: actions/setup-node@v7
+        with:
+          node-version: 20.x
+          cache: "npm"
+      - name: Install dependencies
+        run: npm ci
+      - name: Run linting
+        run: npm run lint && npm run lint:md
 
-    format:
-        needs: [changelog]
-        runs-on: ubuntu-latest
-        steps:
-            - name: Checkout repository
-              uses: actions/checkout@v7
-            - name: Use Node.js 20.x
-              uses: actions/setup-node@v7
-              with:
-                  node-version: 20.x
-                  cache: 'npm'
-            - name: Install dependencies
-              run: npm ci
-            - name: Run format check
-              run: npm run format:check
+  format:
+    needs: [changelog]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+      - name: Use Node.js 20.x
+        uses: actions/setup-node@v7
+        with:
+          node-version: 20.x
+          cache: "npm"
+      - name: Install dependencies
+        run: npm ci
+      - name: Run format check
+        run: npm run format:check
 
-    test:
-        needs: [format, lint]
-        runs-on: ${{ matrix.os }}
-        strategy:
-            fail-fast: false
-            matrix:
-                os: [ubuntu-latest, windows-latest]
-                node-version: [26.x]
+  test:
+    needs: [format, lint]
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+# you can add more Node.js versions to the matrix if you want to test against multiple versions,
+# but keep in mind that the more versions you add, the longer the CI/CD pipeline will take to complete.
+# which may not be ideal for PRs that require quick feedback.
+# It may also provide costs for GitHub Actions minutes if you are on a paid plan, so be mindful of that.
+#        node-version: [22.x, 24.x, 26.x]
+# therefore I will provide tests only for current node version 
+        node-version: [26.x]
+    env:
+      CI: true
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+      - name: Use Node.js ${{ matrix.node-version }}
+        uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: 'npm'
+      - name: Install dependencies
+        run: npm ci
+      - name: Build package
+        run: npm run build
+      - name: Run unit tests
+        run: npm run test:unit
         env:
-            CI: true
-        steps:
-            - name: Checkout repository
-              uses: actions/checkout@v7
-            - name: Use Node.js ${{ matrix.node-version }}
-              uses: actions/setup-node@v7
-              with:
-                  node-version: ${{ matrix.node-version }}
-                  cache: 'npm'
-            - name: Install dependencies
-              run: npm ci
-            - name: Build package
-              run: npm run build
-            - name: Run unit tests
-              run: npm run test:unit
-              env:
-                  CI: true
+          CI: true
 
-    required:
-        name: CI/CD Pipeline - Required
-        runs-on: ubuntu-latest
-        if: ${{ always() }}
-        needs:
-            - lint
-            - format
-            - test
-        steps:
-            - name: Verify required jobs
-              shell: bash
-              run: |
-                  set -euo pipefail
-                  RESULTS=(
-                    "lint:${{ needs.lint.result }}"
-                    "format:${{ needs.format.result }}"
-                    "test:${{ needs.test.result }}"
-                  )
-                  echo "Job results:"
-                  printf ' - %s\n' "${RESULTS[@]}"
-                  FAIL=0
-                  for r in "${RESULTS[@]}"; do
-                    status="${r#*:}"
-                    case "$status" in
-                      success|skipped)
-                        ;;
-                      *)
-                        echo "::error::Required job did not succeed: $r"
-                        FAIL=1
-                        ;;
-                    esac
-                  done
-                  if [ "$FAIL" -ne 0 ]; then
-                    exit 1
-                  fi
+  # Integration tests are manual until a working Docker setup exists (winccoa-tools-pack/.github#117).
+  # This job only reminds PR authors; it never fails the pipeline.
+  limited-tests-notice:
+    name: Limited tests notice
+    needs: [test]
+    if: ${{ needs.test.result == 'success' }}
+    permissions:
+      contents: read
+      pull-requests: write
+    uses: winccoa-tools-pack/.github/.github/workflows/reusable-limited-tests-notice.yml@main
+    with:
+      integration_command: npm run test:integration
+
+  required:
+    name: CI/CD Pipeline - Required
+    runs-on: ubuntu-latest
+    if: ${{ always() }}
+    needs:
+      - lint
+      - format
+      - test
+    steps:
+      - name: Verify required jobs
+        shell: bash
+        run: |
+          set -euo pipefail
+          RESULTS=(
+            "lint:${{ needs.lint.result }}"
+            "format:${{ needs.format.result }}"
+            "test:${{ needs.test.result }}"
+          )
+          echo "Job results:"
+          printf ' - %s\n' "${RESULTS[@]}"
+          FAIL=0
+          for r in "${RESULTS[@]}"; do
+            status="${r#*:}"
+            case "$status" in
+              success|skipped)
+                ;;
+              *)
+                echo "::error::Required job did not succeed: $r"
+                FAIL=1
+                ;;
+            esac
+          done
+          if [ "$FAIL" -ne 0 ]; then
+            exit 1
+          fi
